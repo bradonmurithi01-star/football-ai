@@ -1,0 +1,14 @@
+Database connection attempt 1 failed: invalid literal for int() with base 10: '5433export DATABASE_URL=postgresql:'
+Database connection attempt 2 failed: invalid literal for int() with base 10: '5433export DATABASE_URL=postgresql:'
+Database connection attempt 3 failed: invalid literal for int() with base 10: '5433export DATABASE_URL=postgresql:'
+Database connection attempt 4 failed: invalid literal for int() with base 10: '5433export DATABASE_URL=postgresql:'
+Database connection attempt 5 failed: invalid literal for int() with base 10: '5433export DATABASE_URL=postgresql:'
+Failed to connect to database after 5 attempts
+{"timestamp": "2026-04-26T14:25:02.%fZ", "level": "INFO", "name": "app.core.logging", "module": "logging", "function": "setup_logging", "line": 133, "message": "Logging configured with level=INFO, json_format=True", "service": "football-ai", "environment": "development", "extra": {"taskName": null}}
+{"timestamp": "2026-04-26T14:25:02.%fZ", "level": "INFO", "name": "app.database", "module": "database", "function": "init_db", "line": 85, "message": "Database tables created successfully", "service": "football-ai", "environment": "development", "extra": {"taskName": null}}
+{"timestamp": "2026-04-26T14:25:02.%fZ", "level": "INFO", "name": "app.database", "module": "database", "function": "init_db", "line": 92, "message": "Created tables: []", "service": "football-ai", "environment": "development", "extra": {"taskName": null}}
+{"timestamp": "2026-04-26T14:25:02.%fZ", "level": "INFO", "name": "__main__", "module": "main", "function": "<module>", "line": 45, "message": "Database tables created/verified", "service": "football-ai", "environment": "development", "extra": {"taskName": null}}
+INFO:     Started server process [29240]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://0.0.0.0:8000 (Press CTRL+C to quit)

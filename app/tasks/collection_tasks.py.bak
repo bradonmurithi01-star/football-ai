@@ -1,0 +1,153 @@
+"""Celery tasks for automatic data collection"""
+
+from celery import shared_task
+from app.services.data_collector import collector
+from app.services.prediction_service import PredictionService, ContinuousLearningService
+from app.database import SessionLocal
+from app.models import Match, ModelPrediction
+from datetime import datetime
+import logging
+import subprocess
+import os
+
+logger = logging.getLogger(__name__)
+
+@shared_task
+def run_midnight_collection():
+    """Run data collection at midnight"""
+    logger.info("=" * 60)
+    logger.info("MIDNIGHT COLLECTION TASK STARTING")
+    logger.info("=" * 60)
+    
+    # Method 1: Use the data collector service
+    success = collector.run_midnight_collection()
+    
+    # Method 2: Also run the standalone script
+    try:
+        script_path = os.path.join(os.path.dirname(__file__), '../../fetch_data.py')
+        result = subprocess.run(['python', script_path], capture_output=True, text=True)
+        if result.returncode == 0:
+            logger.info("Standalone script also completed successfully")
+        else:
+            logger.warning(f"Standalone script had issues: {result.stderr}")
+    except Exception as e:
+        logger.error(f"Error running standalone script: {e}")
+    
+    logger.info(f"Midnight collection {'completed' if success else 'failed'}")
+    return success
+
+@shared_task
+def manual_collection(league_id=39):
+    """Manual data collection trigger"""
+    logger.info(f"Manual collection triggered for league {league_id}")
+    return collector.run_midnight_collection(league_id)
+
+@shared_task(bind=True)
+def continuous_learning_task(self):
+    """
+    ✅ CONTINUOUS LEARNING - Runs every second
+    Learn from completed matches and update AI models
+    This enables the AI to improve predictions in real-time
+    """
+    try:
+        learning_service = ContinuousLearningService()
+        
+        # Check for new finished matches
+        db = SessionLocal()
+        finished_matches = db.query(Match).filter(
+            Match.status == 'finished',
+            Match.kickoff < datetime.now()
+        ).all()
+        
+        trained_count = 0
+        for match in finished_matches:
+            # Check if we have predictions for this match
+            predictions = db.query(ModelPrediction).filter(
+                ModelPrediction.match_id == match.match_id
+            ).first()
+            
+            if predictions and match.result is not None:
+                # Learn from the match result
+                learning_service.update_model_with_result(match.match_id)
+                trained_count += 1
+        
+        logger.info(f"📚 Continuous Learning: Trained from {trained_count} match results")
+        return {"status": "success", "matches_trained": trained_count}
+        
+    except Exception as e:
+        logger.error(f"❌ Continuous Learning Error: {e}")
+        # Retry in 2 seconds
+        raise self.retry(exc=e, countdown=2)
+
+@shared_task(bind=True)
+def update_live_predictions(self):
+    """
+    ⚡ UPDATE LIVE PREDICTIONS - Runs every second
+    Fetch fresh predictions for all matches
+    This keeps the frontend showing real-time prediction data
+    """
+    try:
+        db = SessionLocal()
+        prediction_service = PredictionService()
+        
+        # Get all active matches (upcoming and live)
+        active_matches = db.query(Match).filter(
+            Match.status.in_(['scheduled', 'live']),
+            Match.kickoff > datetime.now() - __import__('datetime').timedelta(hours=1)
+        ).all()
+        
+        predictions_count = 0
+        for match in active_matches:
+            try:
+                # Generate/update prediction for this match
+                prediction = prediction_service.predict_match(match.match_id)
+                if prediction and 'error' not in prediction:
+                    predictions_count += 1
+            except Exception as e:
+                logger.warning(f"⚠️ Could not predict for match {match.match_id}: {e}")
+                continue
+        
+        logger.info(f"⚡ Updated {predictions_count} live predictions")
+        return {"status": "success", "predictions_updated": predictions_count}
+        
+    except Exception as e:
+        logger.error(f"❌ Live Prediction Update Error: {e}")
+        raise self.retry(exc=e, countdown=2)
+
+@shared_task(bind=True)
+def fetch_match_results(self):
+    """
+    📊 FETCH MATCH RESULTS - Runs every 30 seconds
+    Check for completed matches and fetch their results
+    This enables continuous learning from real match outcomes
+    """
+    try:
+        # Use data collector to fetch latest match data
+        db = SessionLocal()
+        
+        # Get all matches that finished in last 24 hours without results
+        matches_need_results = db.query(Match).filter(
+            Match.status == 'finished',
+            Match.result == None,
+            Match.kickoff > datetime.now() - __import__('datetime').timedelta(hours=24)
+        ).all()
+        
+        logger.info(f"📊 Checking {len(matches_need_results)} matches for results")
+        
+        # Try to fetch results for each
+        results_fetched = 0
+        for match in matches_need_results:
+            try:
+                # Attempt to collect result data
+                success = collector.update_match_result(match.match_id)
+                if success:
+                    results_fetched += 1
+            except Exception as e:
+                logger.warning(f"Could not fetch result for match {match.match_id}: {e}")
+        
+        logger.info(f"✅ Fetched results for {results_fetched} matches")
+        return {"status": "success", "results_fetched": results_fetched}
+        
+    except Exception as e:
+        logger.error(f"❌ Fetch Results Error: {e}")
+        raise self.retry(exc=e, countdown=30)
